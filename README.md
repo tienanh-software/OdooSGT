@@ -1,356 +1,311 @@
-# Odoo Contacts to Google Sheets Synchronization
+# Odoo – Google Sheets Integration
 
-## 1. Project Overview
+A Python application that integrates Odoo CRM Contacts with Google Sheets using the Odoo XML-RPC API and Google Sheets API.
 
-This project is a Python application that synchronizes contact information from Odoo CRM to Google Sheets through their APIs.
+The project supports two main workflows:
 
-The application retrieves contact records from Odoo, checks whether each contact already exists in Google Sheets, and then creates new rows or updates existing rows.
+1. **Export Contacts:** Synchronize Contacts from Odoo to Google Sheets.
+2. **Import Contacts:** Import Contact data from Google Sheets into Odoo.
 
-It also supports incremental synchronization to retrieve only contacts that have been modified since the previous successful synchronization.
+## 1. Technologies
 
-The main objective is to reduce manual data entry, maintain consistent contact information, and prevent duplicate records during synchronization.
+- Python 3.12
+- Odoo 18 Community
+- Odoo XML-RPC API
+- Google Sheets API
+- gspread
+- python-dotenv
+- Google Service Account
 
-## 2. Objectives
-
-The project aims to implement the following functionalities:
-
-- Connect to Odoo using XML-RPC API.
-- Retrieve contact records from the Odoo database.
-- Support pagination when retrieving contacts.
-- Connect to Google Sheets using the Google Sheets API.
-- Export contact information from Odoo to Google Sheets.
-- Identify existing contacts using their Odoo Contact ID.
-- Update existing spreadsheet rows when contact information changes.
-- Append new rows when new contacts are found.
-- Support incremental synchronization using the `write_date` field.
-- Store the last successful synchronization timestamp.
-- Handle synchronization errors and display execution statistics.
-
-## 3. Technologies Used
-
-| Technology | Purpose |
-|---|---|
-| Python 3.12 | Main programming language |
-| Odoo 18 Community | Source system for contact data |
-| XML-RPC | Communication with the Odoo API |
-| Google Sheets API | Spreadsheet integration |
-| gspread | Python library for Google Sheets |
-| python-dotenv | Environment variable management |
-| JSON | Local synchronization state storage |
-
-## 4. System Architecture
-
-The application follows a modular structure that separates API clients, synchronization logic, and synchronization state management.
+## 2. Project Structure
 
 ```text
 odoo-google-sync/
 │
 ├── config/
-│   ├── service-account.json
-│   └── sync_state.json
+│   └── service-account.json
+│
+├── logs/
+│   └── import.log
 │
 ├── src/
 │   ├── clients/
-│   │   ├── __init__.py
 │   │   ├── odoo_client.py
-│   │   └── google_sheets_client.py
+│   │   ├── google_sheets_client.py
+│   │   └── google_sheets_import_client.py
 │   │
 │   ├── services/
-│   │   ├── __init__.py
 │   │   ├── sync_service.py
-│   │   └── sync_state.py
+│   │   └── import_service.py
 │   │
-│   ├── test_odoo_connection.py
-│   ├── test_odoo_client.py
+│   ├── utils/
+│   │   ├── sync_state.py
+│   │   └── logger.py
+│   │
+│   ├── test_odoo_fields.py
 │   ├── test_google_sheets.py
-│   ├── test_google_sheets_client.py
-│   ├── test_sync_state.py
-│   ├── test_incremental_debug.py
-│   ├── test_odoo_write.py
-│   └── run_sync.py
+│   ├── test_import_service.py
+│   └── ...
 │
 ├── .env
 ├── .env.example
 ├── .gitignore
-└── requirements.txt
+├── requirements.txt
+└── README.md
 ```
 
-### Main Components
+## 3. Requirements
 
-**OdooClient**
+- Python 3.12 or later
+- A running Odoo instance with CRM/Contacts access
+- A Google account
+- A Google Cloud project with Google Sheets API enabled
 
-Responsible for connecting to Odoo through XML-RPC, authenticating users, and retrieving contact records from the `res.partner` model.
+## 4. Installation
 
-**GoogleSheetsClient**
-
-Responsible for connecting to Google Sheets, checking spreadsheet headers, retrieving existing records, appending new records, and updating existing rows.
-
-**ContactSyncService**
-
-Coordinates the synchronization process between Odoo and Google Sheets. It identifies existing records, creates new rows, updates existing rows, and collects execution statistics.
-
-**SyncState**
-
-Manages the synchronization timestamp using a local JSON file. This timestamp is used to determine which contacts need to be retrieved during incremental synchronization.
-
-## 5. Data Mapping
-
-The application retrieves contact information from the Odoo `res.partner` model.
-
-The following fields are synchronized:
-
-| Odoo Field | Google Sheets Column | Description |
-|---|---|---|
-| `id` | Odoo Contact ID | Unique contact identifier |
-| `name` | Name | Contact name |
-| `email` | Email | Contact email address |
-| `phone` | Phone | Contact phone number |
-| `parent_id` | Company | Related company name |
-| `write_date` | Last Updated | Last modification timestamp |
-
-The application currently retrieves individual contacts using the following domain:
-
-```python
-domain = [("is_company", "=", False)]
-```
-
-## 6. Synchronization Process
-
-### 6.1 Initial Synchronization
-
-When the application runs for the first time and no previous synchronization timestamp exists, it retrieves all individual contacts from Odoo.
-
-For each contact:
-
-1. Retrieve the contact information from Odoo.
-2. Check whether its Odoo Contact ID already exists in Google Sheets.
-3. If the ID does not exist, append a new row.
-4. If the ID already exists, update the corresponding row.
-5. Record the synchronization statistics.
-
-### 6.2 Incremental Synchronization
-
-After the initial synchronization, the application uses the `write_date` field to identify modified contacts.
-
-The filtering condition is:
-
-```python
-domain.append(("write_date", ">", last_sync))
-```
-
-Only contacts whose modification timestamps are newer than the previous synchronization timestamp are retrieved.
-
-The application then checks each contact ID:
-
-- Existing contact: Update the corresponding Google Sheets row.
-- New contact: Append a new row.
-
-After a successful synchronization without errors, the application updates the `last_sync` timestamp.
-
-If synchronization errors occur, the previous timestamp is retained so that failed records can be retried during a subsequent synchronization.
-
-### 6.3 Pagination
-
-The application retrieves contacts in smaller batches instead of requesting all records at once.
-
-The current synchronization service uses a page size of five records for testing.
-
-Pagination helps manage larger datasets and reduces the amount of data processed in a single API request.
-
-## 7. Google Sheets Structure
-
-The spreadsheet contains the following columns:
-
-| Column | Description |
-|---|---|
-| Odoo Contact ID | Unique identifier from Odoo |
-| Name | Contact name |
-| Email | Contact email |
-| Phone | Contact phone number |
-| Company | Related company |
-| Last Updated | Last modification timestamp |
-
-The Odoo Contact ID is used as the primary matching key to prevent duplicate records.
-
-Contacts with the same name or email address can still be stored as separate records when they have different Odoo IDs.
-
-## 8. Configuration
-
-The application uses environment variables to store connection settings.
-
-Create a `.env` file in the project root directory.
-
-Example:
-
-```env
-ODOO_URL=http://localhost:8070
-ODOO_DB=your_database
-ODOO_USERNAME=your_odoo_username
-ODOO_PASSWORD=your_odoo_password
-
-GOOGLE_CREDENTIALS_FILE=config/service-account.json
-GOOGLE_SHEET_ID=your_google_sheet_id
-GOOGLE_WORKSHEET_NAME=Odoo Contacts Sync
-```
-
-Replace the example values with the actual configuration.
-
-The Google service account must have Editor access to the target Google spreadsheet.
-
-The following files contain sensitive information and should not be committed to version control:
-
-- `.env`
-- `config/service-account.json`
-- `venv/`
-
-## 9. Installation and Setup
-
-### Step 1: Clone the Project
+### Step 1: Clone the repository
 
 ```bash
 git clone <repository-url>
 cd odoo-google-sync
 ```
 
-### Step 2: Create a Virtual Environment
+### Step 2: Create a virtual environment
 
 ```bash
 python -m venv venv
 ```
 
-### Step 3: Activate the Virtual Environment
-
-For Windows PowerShell:
+Activate it on Windows PowerShell:
 
 ```powershell
 .\venv\Scripts\Activate.ps1
 ```
 
-### Step 4: Install Dependencies
+### Step 3: Install dependencies
 
 ```bash
-python -m pip install -r requirements.txt
+pip install -r requirements.txt
 ```
 
-### Step 5: Configure Environment Variables
+### Step 4: Configure environment variables
 
-Create the `.env` file and configure the Odoo and Google Sheets credentials.
+Create a `.env` file in the project root:
 
-Place the Google service account JSON file inside the `config` directory.
+```env
+ODOO_URL=http://localhost:8070
+ODOO_DB=Test
+ODOO_USERNAME=your_odoo_username
+ODOO_PASSWORD=your_odoo_password
 
-### Step 6: Configure Google Sheets Access
+GOOGLE_CREDENTIALS_FILE=config/service-account.json
+GOOGLE_SHEET_ID=your_google_sheet_id
 
-Share the target Google spreadsheet with the service account email address and grant Editor permission.
-
-Ensure that the spreadsheet ID and worksheet name are correctly configured in `.env`.
-
-## 10. Running the Application
-
-To start the synchronization process, execute:
-
-```bash
-python src/run_sync.py
+GOOGLE_WORKSHEET_NAME=Odoo Contacts Sync
+GOOGLE_IMPORT_WORKSHEET_NAME=Sales Import
 ```
 
-The application will:
+Replace the example values with your actual configuration.
 
-1. Connect to Odoo.
-2. Connect to Google Sheets.
-3. Load the previous synchronization timestamp.
-4. Retrieve the relevant contacts from Odoo.
-5. Create or update spreadsheet records.
-6. Save the new synchronization timestamp if no errors occur.
-7. Display the synchronization summary.
+**Important:** Do not commit `.env` or `config/service-account.json` to Git.
 
-## 11. Testing and Verification
+### Step 5: Configure Google Sheets API
 
-The project includes test scripts for verifying the main components.
+1. Create a project in Google Cloud Console.
+2. Enable Google Sheets API.
+3. Create a Service Account.
+4. Download its JSON credentials.
+5. Save the file as `config/service-account.json`.
+6. Share your Google Spreadsheet with the Service Account email address and grant Editor access.
 
-| Test File | Purpose |
-|---|---|
-| `test_odoo_connection.py` | Verify Odoo authentication |
-| `test_odoo_client.py` | Verify contact retrieval |
-| `test_google_sheets.py` | Verify Google Sheets connection |
-| `test_google_sheets_client.py` | Verify spreadsheet operations |
-| `test_sync_state.py` | Verify synchronization state management |
-| `test_incremental_debug.py` | Inspect incremental filtering conditions |
-| `test_odoo_write.py` | Verify updating an Odoo contact through XML-RPC |
+## 5. Task 1 – Export Contacts from Odoo to Google Sheets
 
-### Incremental Synchronization Test
+### Description
 
-The incremental synchronization process was tested by modifying the phone number of an existing Odoo contact.
+This workflow retrieves individual Contacts from Odoo and synchronizes them to the `Odoo Contacts Sync` worksheet.
 
-The application successfully detected the modified contact and updated the corresponding Google Sheets row.
+### Main features
 
-Example execution result:
+- Connect to Odoo through XML-RPC.
+- Retrieve Contacts from `res.partner`.
+- Read records using pagination.
+- Use Odoo Contact ID to identify existing records.
+- Update existing Google Sheets rows.
+- Append new records.
+- Avoid duplicate rows based on Odoo Contact ID.
+- Support incremental synchronization using `write_date`.
+- Store the last successful synchronization timestamp.
+- Handle missing email and phone values.
+- Display synchronization statistics.
+
+### Synchronization fields
+
+| Field           | Description                    |
+| --------------- | ------------------------------ |
+| Odoo Contact ID | Unique Odoo Contact identifier |
+| Name            | Contact name                   |
+| Email           | Contact email                  |
+| Phone           | Contact phone number           |
+| Company         | Related company                |
+| Write Date      | Last modification timestamp    |
+
+### Synchronization behavior
+
+- If the Odoo Contact ID already exists in Google Sheets, update the corresponding row.
+- If the Odoo Contact ID does not exist, append a new row.
+- Incremental synchronization retrieves records modified after the previous successful synchronization timestamp.
+
+## 6. Task 2 – Import Contacts from Google Sheets to Odoo
+
+### Description
+
+This workflow reads data from the `Sales Import` worksheet and creates or updates Contacts in Odoo.
+
+The target Odoo model is `res.partner`.
+
+### Main features
+
+- Process only rows with `status = NEW`.
+- Validate required data.
+- Require at least an email or phone number.
+- Search for existing Contacts by email first.
+- If email is unavailable, search by phone.
+- Update existing Contacts instead of creating duplicates.
+- Create new Contacts when no matching record exists.
+- Resolve existing Company and Country records.
+- Write the import result back to Google Sheets.
+- Support retry handling.
+- Detect duplicate email or phone values within the current import batch.
+- Record import activities and errors in a log file.
+
+### Google Sheets columns
+
+| Column          | Description                        |
+| --------------- | ---------------------------------- |
+| firstname       | First name                         |
+| lastname        | Last name                          |
+| email           | Email address                      |
+| phone           | Phone number                       |
+| mobilephone     | Mobile number                      |
+| jobtitle        | Job title                          |
+| company         | Existing Company name in Odoo      |
+| website         | Website                            |
+| country         | Country name                       |
+| event           | Event information                  |
+| event_location  | Event location                     |
+| status          | Import status                      |
+| odoo_contact_id | Created or updated Odoo Contact ID |
+| error_message   | Error description                  |
+| retry_count     | Number of failed attempts          |
+
+### Field mapping
+
+| Google Sheets        | Odoo (`res.partner`) |
+| -------------------- | -------------------- |
+| firstname + lastname | name                 |
+| email                | email                |
+| phone                | phone                |
+| mobilephone          | mobile               |
+| jobtitle             | function             |
+| company              | parent_id            |
+| website              | website              |
+| country              | country_id           |
+| event                | x_event              |
+| event_location       | x_event_location     |
+
+**Note:** `x_event` and `x_event_location` are custom fields and must exist in the Odoo database.
+
+### Import status
+
+| Status  | Description                     |
+| ------- | ------------------------------- |
+| NEW     | Waiting to be imported          |
+| SUCCESS | A new Contact was created       |
+| UPDATED | An existing Contact was updated |
+| ERROR   | Import failed                   |
+
+### Duplicate handling
+
+- Email is the primary matching field.
+- Phone is used when email is unavailable.
+- If multiple matching Odoo Contacts are found, the row is marked as an error.
+- Duplicate email or phone values within the current batch are detected before importing subsequent duplicate rows.
+
+### Retry mechanism
+
+The importer supports a maximum of three failed attempts per row.
+
+- Failed attempts increase `retry_count`.
+- Rows can be retried by changing their status back to `NEW`.
+- Rows that have reached the retry limit are not imported again.
+
+## 7. Logging
+
+The application uses Python's built-in `logging` module.
+
+Import logs are written to:
 
 ```text
-========== START CONTACT SYNC ==========
-Last sync: 2026-12-23 13:18:23
-
-Đã đọc 1 Contact tại offset 0
-[UPDATE] Contact ID 7 - Marc Demo
-
-Đã lưu last_sync: 2026-12-23 13:22:23
-Incremental Sync hoàn tất!
-
-========== SYNC SUMMARY ==========
-Total read   : 1
-Created      : 0
-Updated      : 1
-Errors       : 0
-==================================
+logs/import.log
 ```
 
-The test confirmed that:
+Logging supports:
 
-- The application detected the modified contact.
-- The existing spreadsheet row was updated instead of creating a duplicate.
-- The new phone number was reflected in Google Sheets.
-- The synchronization timestamp was updated successfully.
-- No synchronization errors occurred.
+- Console output.
+- Persistent log file.
+- Timestamped log entries.
+- INFO, WARNING, and ERROR levels.
+- Exception details for debugging.
+- Log rotation to limit file size.
 
-### Duplicate Prevention Test
+Example:
 
-The application was also tested with multiple contacts having the same name and email address but different Odoo Contact IDs.
+```text
+2026-12-23 21:30:00 | INFO     | ImportService | ========== START IMPORT ==========
+2026-12-23 21:30:01 | INFO     | ImportService | SUCCESS | Row 2 | Contact ID: 45
+2026-12-23 21:30:02 | INFO     | ImportService | IMPORT SUMMARY | Total: 1 | Success: 1 | Error: 0
+```
 
-Each contact was maintained as a separate spreadsheet record because the synchronization process uses the Odoo Contact ID as its matching key.
+## 8. Running the Application
 
-## 12. Error Handling and Logging
+Activate the virtual environment first:
 
-The application tracks the following statistics:
+```powershell
+.\venv\Scripts\Activate.ps1
+```
 
-| Statistic | Description |
-|---|---|
-| Total read | Number of contacts retrieved from Odoo |
-| Created | Number of new spreadsheet rows |
-| Updated | Number of existing spreadsheet rows updated |
-| Errors | Number of synchronization errors |
+Run the relevant test or execution script from the project root.
 
-If an individual contact cannot be synchronized, the application records the error and continues processing other contacts.
+For example, to test the import workflow:
 
-The synchronization timestamp is only updated when the synchronization process finishes without errors.
+```powershell
+python src/test_import_service.py
+```
 
-## 13. Current Scope and Future Improvements
+Other test scripts can be used to verify Odoo connectivity, Google Sheets connectivity, and synchronization behavior.
 
-The current implementation focuses on exporting contacts from Odoo to Google Sheets.
+## 9. Security
 
-Potential future improvements include:
+- Store credentials in `.env`.
+- Keep Google Service Account credentials outside version control.
+- Use `.gitignore` to exclude sensitive configuration and runtime files.
+- Do not hardcode passwords or API credentials in source code.
 
-- Implementing an overlap window to reduce the risk of missing updates around synchronization boundaries.
-- Improving structured logging and error reporting.
-- Adding automated scheduled synchronization.
-- Supporting configurable pagination and larger datasets.
-- Implementing the reverse synchronization process from Google Sheets to Odoo.
-- Adding validation and retry mechanisms for imported records.
-- Supporting synchronization monitoring and reporting.
+## 10. Current Scope
 
-## 14. Conclusion
+The project currently focuses on synchronizing individual Contacts between Odoo and Google Sheets.
 
-This project demonstrates how Python can integrate Odoo CRM with Google Sheets through APIs.
+It provides:
 
-The implemented application supports initial synchronization, incremental synchronization, pagination, duplicate prevention, record updates, and synchronization state management.
+- Odoo-to-Google Sheets synchronization.
+- Google Sheets-to-Odoo import.
+- Duplicate detection.
+- Incremental synchronization.
+- Retry handling.
+- Import logging.
 
-The testing process confirmed that modified Odoo contacts can be detected and their corresponding Google Sheets records can be updated successfully.
+The project is intended as an integration application and can be extended with additional validation rules, scheduled synchronization, and reporting features.
 
-The project provides a foundation for further development of a bidirectional synchronization system between Odoo and Google Sheets.
+## 11. License
+
+This project is developed for learning and integration practice.

@@ -4,3 +4,5 @@ __pycache__/
 *.pyc
 logs/
 config/service-account.json
+# Application logs
+logs/
